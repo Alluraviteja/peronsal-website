@@ -1,0 +1,123 @@
+<svg viewBox="0 0 840 280" xmlns="http://www.w3.org/2000/svg"
+     style="width:100%;height:auto;display:block"
+     font-family="Inter, system-ui, -apple-system, sans-serif">
+  <defs>
+    <marker id="dagArr" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
+      <path d="M0,0 L8,3 L0,6 Z" fill="#64748b"/>
+    </marker>
+    <marker id="dagArrV" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
+      <path d="M0,0 L8,3 L0,6 Z" fill="#818cf8"/>
+    </marker>
+    <linearGradient id="dagGAgent" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#fde68a"/>
+      <stop offset="100%" stop-color="#f59e0b"/>
+    </linearGradient>
+    <linearGradient id="dagGOrch" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#c4b5fd"/>
+      <stop offset="100%" stop-color="#7c3aed"/>
+    </linearGradient>
+    <linearGradient id="dagGWebhook" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#047857"/>
+      <stop offset="100%" stop-color="#059669"/>
+    </linearGradient>
+  </defs>
+
+  <!-- Background -->
+  <rect width="840" height="280" rx="12" fill="#f8fafc"/>
+
+  <!-- Title -->
+  <text x="420" y="24" text-anchor="middle" font-size="12" font-weight="700" fill="#0f172a" letter-spacing="0.3">Agent DAG · Dependency Graph</text>
+
+  <!-- ══ WAVE BANDS ══ -->
+
+  <!-- Wave 1 -->
+  <rect x="178" y="82" width="144" height="96" rx="9" fill="#eff6ff" stroke="#bfdbfe" stroke-width="1.5"/>
+  <text x="250" y="76" text-anchor="middle" font-size="8.5" font-weight="700" fill="#3b82f6" letter-spacing="0.6">WAVE 1</text>
+
+  <!-- Wave 2 -->
+  <rect x="378" y="44" width="144" height="200" rx="9" fill="#fff7ed" stroke="#fed7aa" stroke-width="1.5"/>
+  <text x="450" y="38" text-anchor="middle" font-size="8.5" font-weight="700" fill="#f59e0b" letter-spacing="0.6">WAVE 2 · PARALLEL</text>
+
+  <!-- Wave 3 -->
+  <rect x="578" y="82" width="144" height="96" rx="9" fill="#f5f3ff" stroke="#ddd6fe" stroke-width="1.5"/>
+  <text x="650" y="76" text-anchor="middle" font-size="8.5" font-weight="700" fill="#7c3aed" letter-spacing="0.6">WAVE 3</text>
+
+  <!-- Wave 2 parallel annotation -->
+  <text x="450" y="152" text-anchor="middle" font-size="8" fill="#d97706">⇅ ThreadPoolExecutor</text>
+
+  <!-- ══ NODES ══ -->
+
+  <!-- Data Source -->
+  <rect x="18" y="118" width="120" height="44" rx="8" fill="#1e293b" stroke="#334155" stroke-width="1.5"/>
+  <text x="78" y="137" text-anchor="middle" font-size="10" font-weight="600" fill="#94a3b8">Rate Limiter DB</text>
+  <text x="78" y="153" text-anchor="middle" font-size="8.5" fill="#475569">read-once → v0</text>
+
+  <!-- error_pattern -->
+  <rect x="188" y="117" width="124" height="46" rx="8" fill="url(#dagGAgent)" stroke="#d97706" stroke-width="1.5"/>
+  <text x="250" y="137" text-anchor="middle" font-size="10" font-weight="700" fill="#1c1917">① error_pattern</text>
+  <text x="250" y="152" text-anchor="middle" font-size="8.5" fill="#78350f">inline · main thread</text>
+
+  <!-- token_bucket_health -->
+  <rect x="388" y="58" width="124" height="46" rx="8" fill="url(#dagGAgent)" stroke="#d97706" stroke-width="1.5"/>
+  <text x="450" y="77" text-anchor="middle" font-size="10" font-weight="700" fill="#1c1917">② token_bucket</text>
+  <text x="450" y="92" text-anchor="middle" font-size="8.5" fill="#78350f">health · worker thread</text>
+
+  <!-- top_paths -->
+  <rect x="388" y="192" width="124" height="46" rx="8" fill="url(#dagGAgent)" stroke="#d97706" stroke-width="1.5"/>
+  <text x="450" y="211" text-anchor="middle" font-size="10" font-weight="700" fill="#1c1917">② top_paths</text>
+  <text x="450" y="226" text-anchor="middle" font-size="8.5" fill="#78350f">worker thread</text>
+
+  <!-- Orchestrator -->
+  <rect x="588" y="117" width="124" height="46" rx="8" fill="url(#dagGOrch)" stroke="#7c3aed" stroke-width="1.5"/>
+  <text x="650" y="137" text-anchor="middle" font-size="10" font-weight="700" fill="white">③ Orchestrator</text>
+  <text x="650" y="152" text-anchor="middle" font-size="8.5" fill="#ddd6fe">waits for ①②</text>
+
+  <!-- Enforcement Webhook -->
+  <rect x="754" y="122" width="76" height="36" rx="8" fill="url(#dagGWebhook)" stroke="#059669" stroke-width="1.5"/>
+  <text x="792" y="138" text-anchor="middle" font-size="9" font-weight="600" fill="white">Enforcement</text>
+  <text x="792" y="151" text-anchor="middle" font-size="8.5" fill="#d1fae5">Webhook</text>
+
+  <!-- ══ ARROWS ══ -->
+
+  <!-- DB → error_pattern (horizontal) -->
+  <line x1="138" y1="140" x2="186" y2="140" stroke="#64748b" stroke-width="1.5" marker-end="url(#dagArr)"/>
+
+  <!-- error_pattern → token_bucket (up-right) -->
+  <path d="M 312,133 C 348,133 356,81 386,81" stroke="#64748b" stroke-width="1.5" fill="none" marker-end="url(#dagArr)"/>
+  <!-- v1 label upper -->
+  <rect x="328" y="97" width="20" height="14" rx="3" fill="#f8fafc"/>
+  <text x="338" y="108" text-anchor="middle" font-size="8" font-weight="600" fill="#475569">v1</text>
+
+  <!-- error_pattern → top_paths (down-right) -->
+  <path d="M 312,147 C 348,147 356,215 386,215" stroke="#64748b" stroke-width="1.5" fill="none" marker-end="url(#dagArr)"/>
+  <!-- v1 label lower -->
+  <rect x="328" y="163" width="20" height="14" rx="3" fill="#f8fafc"/>
+  <text x="338" y="174" text-anchor="middle" font-size="8" font-weight="600" fill="#475569">v1</text>
+
+  <!-- token_bucket → Orchestrator (down-right) -->
+  <path d="M 512,81 C 548,81 556,133 586,133" stroke="#818cf8" stroke-width="1.5" fill="none" marker-end="url(#dagArrV)"/>
+  <!-- v2 label -->
+  <rect x="528" y="97" width="20" height="14" rx="3" fill="#f8fafc"/>
+  <text x="538" y="108" text-anchor="middle" font-size="8" font-weight="600" fill="#818cf8">v2</text>
+
+  <!-- top_paths → Orchestrator (up-right) -->
+  <path d="M 512,215 C 548,215 556,147 586,147" stroke="#818cf8" stroke-width="1.5" fill="none" marker-end="url(#dagArrV)"/>
+  <!-- v3 label -->
+  <rect x="528" y="163" width="20" height="14" rx="3" fill="#f8fafc"/>
+  <text x="538" y="174" text-anchor="middle" font-size="8" font-weight="600" fill="#818cf8">v3</text>
+
+  <!-- Orchestrator → Enforcement (horizontal) -->
+  <line x1="712" y1="140" x2="752" y2="140" stroke="#818cf8" stroke-width="1.5" marker-end="url(#dagArrV)"/>
+  <text x="732" y="134" text-anchor="middle" font-size="7.5" fill="#818cf8" font-style="italic">verdict</text>
+
+  <!-- Triage note (wave 2 is conditional) -->
+  <rect x="350" y="254" width="200" height="20" rx="4" fill="#fff7ed" stroke="#fed7aa" stroke-width="1"/>
+  <text x="450" y="267" text-anchor="middle" font-size="8" fill="#92400e" font-style="italic">② skipped if block_rate ≤ 10% and no 5xx</text>
+
+  <!-- ══ LEGEND ══ -->
+  <rect x="18" y="254" width="270" height="20" rx="5" fill="white" stroke="#e2e8f0" stroke-width="1.2"/>
+  <line x1="28" y1="264" x2="52" y2="264" stroke="#64748b" stroke-width="1.5" marker-end="url(#dagArr)"/>
+  <text x="58" y="268" font-size="8" fill="#374151">sequential dependency (state read)</text>
+  <line x1="158" y1="264" x2="182" y2="264" stroke="#818cf8" stroke-width="1.5" marker-end="url(#dagArrV)"/>
+  <text x="188" y="268" font-size="8" fill="#374151">feeds orchestrator</text>
+</svg>

@@ -27,7 +27,7 @@
   line-height: 1.75; margin-bottom: var(--sp-3);
 }
 .page-hero .proj-tags { justify-content: center; }
-.page-hero .hero-btns { justify-content: center; }
+.page-hero .hero-btns { justify-content: center; margin-top: var(--sp-3); margin-bottom: var(--sp-4); }
 
 /* ── CONTENT SECTION ── */
 .content-section {
@@ -69,7 +69,7 @@
 
 /* ── HIGHLIGHT GRID ── */
 .highlight-grid {
-  display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  display: grid; grid-template-columns: repeat(2, 1fr);
   gap: var(--sp-3); margin-top: var(--sp-3); align-items: start;
 }
 .decision-list {
@@ -299,6 +299,11 @@ details.section-expand > summary::before {
 details[open].section-expand > summary::before { transform: rotate(90deg); }
 details.section-expand > summary:hover { color: var(--accent); border-color: var(--accent); }
 details.section-expand > .section-expand-body { margin-top: var(--sp-3); }
+.section-expand-body > p {
+  font-size: var(--text-sm); color: var(--muted);
+  line-height: 1.75; margin-bottom: var(--sp-2);
+}
+.section-expand-body > p:last-child { margin-bottom: 0; }
 
 /* ── CORE INNOVATION CARDS ── */
 .highlight-card--core { border-left: 3px solid var(--accent); }
