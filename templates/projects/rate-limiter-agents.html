@@ -52,7 +52,7 @@
   <main id="main">
 
     <div class="page-hero">
-      <h1><span class="page-hero-icon">🤖</span> Rate Limiter Agents</h1>
+      <h1>Rate Limiter Agents</h1>
       <div class="hero-btns">
         <a href="https://github.com/Alluraviteja/rate-limit-agent" target="_blank" rel="noopener noreferrer" class="btn btn-primary">
           <svg height="16" width="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true" class="btn-icon"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg>
@@ -63,7 +63,7 @@
           Live Demo
         </a>
       </div>
-      <p>A multi-agent AI system that monitors rate-limit telemetry for multiple apps on a recurring schedule. Three specialist agents analyze error patterns, token health, and endpoint traffic in a DAG pipeline. An orchestrator combines their outputs into a recommended action — monitor, alert, throttle, or block — with a plain-English reason for each verdict.</p>
+      <p>A multi-agent AI system that monitors rate-limit telemetry for multiple apps on a recurring schedule. Three specialist agents analyze error patterns, token health, and endpoint traffic in a DAG pipeline. An orchestrator combines their outputs into a single verdict (monitor, alert, throttle, or block) with a plain-English reason for each decision.</p>
       <div class="proj-tags">
         <span class="proj-tag">Python</span>
         <span class="proj-tag">FastAPI</span>
@@ -89,10 +89,12 @@
     </div>
 
     <!-- Motivation -->
-    <div class="motivation-section">
-      <p>Rate-limit dashboards show you what happened; they don't tell you if it's normal for that app at that hour, or whether it's getting worse. A 40% block rate might be fine for an app with aggressive per-IP limits, or it might be the leading edge of an attack on a shared-bucket API. I built this because that gap is where most incidents start: you have the signal, but not the context to act on it. The design question was where deterministic rules end and LLM reasoning should begin — the answer here is that severity is always set by code, and the LLM handles only the explanation. In 8 nightly eval scenarios spanning normal traffic through multi-vector attacks, severity accuracy and action accuracy both hold at 100%.</p>
-      <p>The stack choices follow the same principle — simple where simple works, explicit where it matters. FastAPI because the dashboard endpoints benefit from async handlers and Pydantic validation catches malformed payloads at system boundaries. APScheduler rather than Celery because this scale doesn't require a broker — an in-process scheduler simplifies deployment and removes a runtime dependency. PostgreSQL for the agent database because EWMA baseline state must survive restarts and support concurrent reads from the dashboard; SQLite is used for evals in isolation, but production baselines need ACID guarantees.</p>
-    </div>
+    <section class="content-section" id="motivation">
+      <p class="section-label">Motivation</p>
+      <h2>Why I Built This</h2>
+      <p>Rate-limit dashboards show you what happened. They don't tell you if it's normal for that app at that hour, or whether it's getting worse. A 40% block rate might be fine for an app with aggressive per-IP limits, or it might be the leading edge of an attack on a shared-bucket API. I built this because that gap is where most incidents start: you have the signal, but not the context to act on it. The core design question was where deterministic rules end and where LLM reasoning should begin. The answer here is that severity is always set by code and the LLM handles only the explanation. In 8 nightly eval scenarios spanning normal traffic through multi-vector attacks, severity accuracy and action accuracy both hold at 100%.</p>
+      <p>The stack choices follow the same principle. Simple where simple works, explicit where it matters. FastAPI because the dashboard endpoints benefit from async handlers and Pydantic validation catches malformed payloads at system boundaries. APScheduler rather than Celery because this scale doesn't require a broker. An in-process scheduler simplifies deployment and removes a runtime dependency. PostgreSQL for the agent database because EWMA baseline state must survive restarts and support concurrent reads from the dashboard. SQLite is used for evals in isolation, but production baselines need ACID guarantees.</p>
+    </section>
 
     <!-- Architecture -->
     <section class="content-section" id="architecture">
@@ -106,11 +108,19 @@
       />
       <p>The data source queries the rate-limiter database once at the start of each run. All summaries go into a PipelineState object. Agents read from that frozen snapshot and never query the database themselves, so there are no consistency issues between reads within the same run.</p>
 
+      <p style="margin-top: var(--sp-3);">The sequence diagram below shows one complete pipeline run for a single app, covering the order of database reads, LLM calls, and writes from start to finish.</p>
+      <img
+        src="/static/img/rate-limiter-agents-seq.svg"
+        alt="Sequence diagram: Scheduler triggers Agent Pipeline on a recurring schedule. Data source fetches error summary, token summary, and paths summary from Rate Limiter DB and builds PipelineState v0. Triage selects agents. Wave 1: error_pattern runs inline. Wave 2: token_bucket_health and top_paths run in parallel threads. Each agent calls LLM for reason if anomaly detected, writes AgentResult. Orchestrator reads BaselineMemory, TimeBaseline, and recent OrchestratorResults from Agent DB, calls LLM for reason string, writes OrchestratorResult, updates baselines. Enforcement webhook receives the verdict."
+        class="arch-img"
+        loading="lazy"
+      />
+
       <details class="section-expand">
         <summary>Startup and data layer details</summary>
         <div class="section-expand-body">
-          <p>Two databases with different roles. The rate-limiter database is read-only from this service's perspective — no writes, no migrations against it. The agent database stores results, baselines, and eval outcomes. Alembic migrations run against the agent database on startup before the scheduler starts. If migrations fail, startup aborts.</p>
-          <p>Both SQLAlchemy engines use <code>pool_pre_ping=True</code> to validate connections before each query and reconnect transparently if a database restarted. The <code>/health/ready</code> endpoint runs <code>SELECT 1</code> against both databases and returns 503 if either is unreachable.</p>
+          <p>Two databases with different roles. The rate-limiter database is read-only from this service. No writes, no migrations against it. The agent database stores results, baselines, and eval outcomes. Alembic migrations run against the agent database on startup before the scheduler starts. If migrations fail, startup aborts.</p>
+          <p>Both database engines validate connections before each query and reconnect transparently if a database restarted. The <code>/health/ready</code> endpoint runs a live check against both databases and returns 503 if either is unreachable.</p>
         </div>
       </details>
     </section>
@@ -125,50 +135,49 @@
         class="arch-img"
         loading="lazy"
       />
+      <p>One complete pipeline run goes through four stages. Telemetry is fetched once into a frozen snapshot, agents analyze that snapshot independently, the orchestrator combines their results into a single severity verdict, and the verdict is sent to the enforcement webhook.</p>
       <div class="highlight-grid">
 
         <div class="highlight-card">
           <h3>1. Triage</h3>
-          <p>Before any agent runs, the orchestrator reads the initial error summary from PipelineState v0 and decides which agents are needed.</p>
+          <p>Before any agent runs, the orchestrator checks the raw telemetry to decide which agents are needed for this run.</p>
           <ul>
-            <li>error_pattern always runs</li>
-            <li>token_bucket_health and top_paths only activate if block_rate &gt; 10% or any 5xx errors are present</li>
-            <li>If traffic is clean, only one agent runs and one LLM call is made</li>
+            <li><strong>Always runs:</strong> error_pattern runs on every pipeline execution regardless of traffic state</li>
+            <li><strong>Conditional:</strong> token_bucket_health and top_paths activate only if block rate is above 10% or any 5xx errors are present</li>
+            <li><strong>Clean traffic:</strong> one agent runs, one LLM call is made</li>
           </ul>
         </div>
 
         <div class="highlight-card">
-          <h3>2. DAG Wave Execution</h3>
-          <p>The agent dependency graph resolves into two waves.</p>
+          <h3>2. DAG Execution</h3>
+          <p>The agent dependency graph resolves into two sequential waves based on which agents triage selected.</p>
           <ul>
-            <li>Wave 1: error_pattern runs inline on the main thread (no thread overhead)</li>
-            <li>Wave 2: token_bucket_health and top_paths run in parallel worker threads via ThreadPoolExecutor</li>
-            <li>Each worker thread gets its own DB session via AgentScopedSession</li>
-            <li>State evolves on the main thread after all threads settle, in sorted order so versioning is deterministic</li>
-            <li><code>contextvars.copy_context()</code> propagates the pipeline run ID into worker threads so all log lines share the same ID</li>
+            <li><strong>Wave 1:</strong> error_pattern runs on the main thread with no thread overhead</li>
+            <li><strong>Wave 2:</strong> token_bucket_health and top_paths run simultaneously in separate threads, each with its own database session</li>
+            <li><strong>Log correlation:</strong> all log lines for a given run share the same pipeline run ID, including those from worker threads</li>
+            <li><strong>State update:</strong> the main thread collects all results after both waves settle and updates state in a fixed order to keep versioning deterministic</li>
           </ul>
         </div>
 
         <div class="highlight-card">
           <h3>3. Decision</h3>
-          <p>The orchestrator combines the three agent results using pure Python, then calls the LLM once to write the reason.</p>
+          <p>The orchestrator combines the three agent results and determines a final severity verdict using pure Python.</p>
           <ul>
-            <li><code>_escalate()</code>: any critical agent → critical; 2+ high → critical; 1 high → high; 2+ medium → high; 1 medium → medium</li>
-            <li><code>_apply_trend()</code>: if the last 3 runs are monotonically escalating, severity bumps up one level; if recovering, bumps down</li>
-            <li>LLM call: 60 tokens max, generates the reason string. Falls back to a structured string if the call fails.</li>
+            <li><strong>Escalation:</strong> a fixed rule set combines the three severities — any critical input leads to a critical verdict, two high inputs lead to critical, two medium inputs lead to high</li>
+            <li><strong>Trend check:</strong> the last 3 runs are checked — a consistently escalating pattern bumps severity up one level, a recovering pattern bumps it down</li>
+            <li><strong>Reason:</strong> the LLM is called once to write a 60-token plain-English reason. If that call fails, a structured fallback is used instead</li>
           </ul>
         </div>
 
         <div class="highlight-card">
           <h3>4. Enforcement</h3>
-          <p>The verdict is posted to a configurable webhook. The receiver translates it into real action.</p>
+          <p>The verdict is posted to a configurable webhook. The call is best-effort — failures are logged but do not affect the stored verdict.</p>
           <ul>
-            <li>block → WAF deny list or Redis block set</li>
-            <li>throttle → rate-limit policy update</li>
-            <li>alert → PagerDuty / Slack notification</li>
-            <li>monitor → no-op, logged only</li>
+            <li><strong>block:</strong> example integrations include WAF deny list or Redis block set</li>
+            <li><strong>throttle:</strong> rate-limit policy update</li>
+            <li><strong>alert:</strong> PagerDuty or Slack notification</li>
+            <li><strong>monitor:</strong> logged only, no action taken</li>
           </ul>
-          <p>The webhook call is best-effort. Failures are logged but don't affect the pipeline result or the stored verdict.</p>
         </div>
 
       </div>
@@ -177,20 +186,19 @@
     <!-- Agents -->
     <section class="content-section" id="agents">
       <p class="section-label">Agents</p>
-      <h2>The Specialist Agents</h2>
-      <p>Each specialist extends BaseAgent, decorates itself with <code>@register_agent("name")</code>, and implements one method: <code>analyze(agent_db, state) → AgentResult</code>. They all follow the same pattern: classify severity using rules first, then call the LLM only if an anomaly is found to write a short reason string.</p>
+      <h2>Specialist Agents</h2>
+      <p>Three specialist agents each watch a different signal: error patterns, token health, and endpoint traffic. Each one classifies severity using deterministic rules first, then calls the LLM only when an anomaly is detected — to write a short plain-English reason, nothing more.</p>
 
       <div class="algo-grid">
 
         <div class="algo-card">
-          <div class="algo-icon">🚨</div>
           <h3>① Error Pattern Agent</h3>
           <p>Classifies severity based on block rate, error rate, and 5xx presence over a configurable time window. LLM is called only when an anomaly is detected, to write a 40-token reason.</p>
+          <p><strong>Always runs</strong> — the only agent that bypasses triage, even on clean traffic.</p>
           <ul>
             <li>Per-IP mode: if one IP accounts for most blocks, severity is eased down — the limiter is working as intended</li>
-            <li>Always runs, even when triage is in clean-traffic mode</li>
           </ul>
-          <details class="thresholds">
+          <details class="thresholds" open>
             <summary>Severity thresholds</summary>
             <div class="threshold-body">
               <table class="threshold-table">
@@ -207,14 +215,12 @@
         </div>
 
         <div class="algo-card">
-          <div class="algo-icon">🪣</div>
           <h3>② Token Bucket Health Agent</h3>
           <p>Checks what percentage of requests have near-zero remaining tokens (10% or less of observed capacity) over a configurable time window.</p>
           <ul>
             <li>Per-IP mode: many unique IPs depleting at the same time suggests a coordinated surge rather than a single bad actor</li>
-            <li>Same classify-first pattern: LLM only called if anomaly is found</li>
           </ul>
-          <details class="thresholds">
+          <details class="thresholds" open>
             <summary>Severity thresholds</summary>
             <div class="threshold-body">
               <table class="threshold-table">
@@ -231,14 +237,12 @@
         </div>
 
         <div class="algo-card">
-          <div class="algo-icon">🛣️</div>
           <h3>③ Top Paths Agent</h3>
-          <p>Identifies endpoints with disproportionate block rates or traffic concentration over a 60-minute window.</p>
+          <p>Identifies endpoints with disproportionate block rates or traffic concentration over a configurable time window. Flags an anomaly when any path block_rate exceeds 50%, or a single path accounts for more than 80% of total traffic.</p>
           <ul>
-            <li>Anomaly when any path block_rate &gt; 50%, or one path takes &gt; 80% of total traffic</li>
             <li>Per-IP mode: blocks concentrated on 1-2 IPs at a high-block path is expected behavior, not a signal</li>
           </ul>
-          <details class="thresholds">
+          <details class="thresholds" open>
             <summary>Severity thresholds</summary>
             <div class="threshold-body">
               <table class="threshold-table">
@@ -255,42 +259,68 @@
         </div>
 
       </div>
+    </section>
 
-      <div class="highlight-card highlight-card--core" style="margin-top: var(--sp-3);">
-        <span class="core-badge">Orchestrator</span>
-        <h3>④ Orchestrator</h3>
-        <p>Runs after all three specialists complete. Severity is determined entirely by two pure Python functions. The LLM is called once at the end to write the reason string.</p>
-        <div class="phase-block">
-          <h4>Step 1: Escalation (pure Python)</h4>
+    <!-- Orchestrator -->
+    <section class="content-section" id="orchestrator">
+      <p class="section-label">Orchestrator</p>
+      <h2>Decision Engine</h2>
+      <p>Each agent works on its own signal and produces its own verdict. The orchestrator is what connects them. It reads all three results, applies a fixed rule set to determine severity, and sends a single enforcement action downstream.</p>
+
+      <div class="highlight-grid">
+
+        <div class="highlight-card highlight-card--core" style="grid-column: 1 / -1">
+          <span class="core-badge">★ Core</span>
+          <h3>Severity is set by code, not the LLM</h3>
+          <p>Block and throttle decisions need to be consistent and auditable. LLM outputs are not. The same inputs can produce different results across calls, so severity is always determined by code.</p>
           <ul>
-            <li>Any agent at critical → critical</li>
-            <li>2+ agents at high → critical; 1 at high → high</li>
-            <li>2+ agents at medium → high; 1 at medium → medium</li>
-            <li>Otherwise inherit the highest or return none</li>
+            <li><strong>Escalation rule:</strong> any critical agent leads to a critical verdict; two high agents lead to critical; two medium agents lead to high. No model is involved.</li>
+            <li><strong>Trend check:</strong> if the last 3 runs show severity strictly increasing, it bumps up one level. Strictly decreasing, it bumps down.</li>
+            <li><strong>LLM role:</strong> called once after severity is already set, to write a short plain-English reason. It reads the verdict but has no ability to change it.</li>
           </ul>
         </div>
-        <div class="phase-block">
-          <h4>Step 2: Trend adjustment (pure Python)</h4>
+
+        <div class="highlight-card">
+          <h3>Most runs never activate all three agents</h3>
+          <p>Clean traffic costs one LLM call, not three. Before any agent runs, the orchestrator reads the raw telemetry. If block rate is below 10% and no 5xx errors are present, only error_pattern runs and the other two are skipped. On elevated or degraded traffic, all three activate.</p>
+        </div>
+
+        <div class="highlight-card">
+          <h3>Execution order is a DAG, not a hardcoded sequence</h3>
+          <p>error_pattern always runs first because token_bucket_health and top_paths both depend on its signal. That dependency structure is a DAG. Execution order comes from the graph, not a fixed sequence. Once error_pattern finishes, the other two run in parallel threads. Adding a new agent means declaring its dependencies once, not touching the pipeline itself.</p>
+        </div>
+
+        <div class="highlight-card highlight-card--core" style="grid-column: 1 / -1">
+          <span class="core-badge">Circuit Breaker</span>
+          <h3>One failing agent never stalls the pipeline</h3>
+          <p>LLM providers fail. Retries with exponential backoff can take several seconds per attempt. Without isolation, one bad agent slows down every pipeline run. Each agent has its own circuit breaker for this reason.</p>
           <ul>
-            <li>Last 3 OrchestratorResult rows checked for monotonic escalation or recovery</li>
-            <li>Escalating across all 3 runs: severity bumped up one level</li>
-            <li>Recovering across all 3 runs: severity bumped down one level</li>
+            <li><strong>Trips open:</strong> 3 consecutive failures and the circuit opens. That agent is skipped for the next 5 minutes.</li>
+            <li><strong>While open:</strong> a safe fallback fills the slot with severity none and action monitor. The pipeline still runs and produces a verdict.</li>
+            <li><strong>Recovery:</strong> after 5 minutes, one probe call goes through. If it succeeds, the circuit resets. If it fails, it stays open.</li>
           </ul>
         </div>
-        <details class="thresholds">
-          <summary>Severity to action map</summary>
-          <div class="threshold-body">
-            <table class="threshold-table">
-              <thead><tr><th>Severity</th><th>Action</th></tr></thead>
-              <tbody>
-                <tr><td>Critical</td><td>block</td></tr>
-                <tr><td>High</td><td>throttle</td></tr>
-                <tr><td>Medium</td><td>alert</td></tr>
-                <tr><td>Low / none</td><td>monitor</td></tr>
-              </tbody>
-            </table>
-          </div>
-        </details>
+
+      </div>
+
+      <p style="margin-top: var(--sp-3);">Every run produces one of four verdicts. The verdict is sent to a configurable webhook and the receiver decides what to do with it.</p>
+      <div class="table-wrapper">
+        <table class="failure-table" aria-label="Severity to action mapping">
+          <caption class="sr-only">Final verdict mapping</caption>
+          <thead>
+            <tr>
+              <th scope="col">Severity</th>
+              <th scope="col">Action</th>
+              <th scope="col">Example integrations</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr><td>Critical</td><td>block</td><td>WAF deny list, Redis block set</td></tr>
+            <tr><td>High</td><td>throttle</td><td>Rate-limit policy update</td></tr>
+            <tr><td>Medium</td><td>alert</td><td>PagerDuty, Slack notification</td></tr>
+            <tr><td>Low / none</td><td>monitor</td><td>Logged only, no enforcement</td></tr>
+          </tbody>
+        </table>
       </div>
     </section>
 
@@ -298,47 +328,67 @@
     <section class="content-section" id="resilience">
       <p class="section-label">Resilience</p>
       <h2>How Failures Are Handled</h2>
+      <p>LLM providers can fail, time out, or return errors at any point in a pipeline run. The system handles this in three layers. Retries catch transient errors before they count as failures. Timeouts stop the pipeline from waiting on a hung provider. And if an agent fails past all of that, saga compensation steps in so the pipeline still finishes and produces a verdict.</p>
       <div class="highlight-grid">
-
-        <div class="highlight-card highlight-card--core">
-          <span class="core-badge">★ Core</span>
-          <h3>Circuit Breaker</h3>
-          <p>Each agent has its own in-memory circuit breaker that persists across scheduler runs within the same process.</p>
-          <ul>
-            <li>3 consecutive failures → OPEN; agent skipped for 5 minutes</li>
-            <li>After 5 minutes → HALF_OPEN; one probe call allowed through</li>
-            <li>Success in HALF_OPEN → back to CLOSED</li>
-            <li>While open, a fallback AgentResult (severity=none, action=monitor, cost=$0) fills the slot so the orchestrator always has something to work with</li>
-          </ul>
-        </div>
 
         <div class="highlight-card">
           <h3>Retry with Backoff</h3>
-          <p>Every LLM call goes through shared retry logic in BaseLLMProvider.</p>
+          <p>Every LLM call goes through the same retry logic. If a call fails with a transient error, it retries up to 3 times before that failure counts toward the circuit breaker.</p>
           <ul>
-            <li>Retryable: RateLimitError, APITimeoutError, InternalServerError, APIConnectionError</li>
-            <li>3 attempts max; delay = 2s × 2^attempt + random jitter</li>
-            <li>Non-retryable errors raise immediately without burning retry budget</li>
+            <li><strong>Retryable:</strong> RateLimitError, APITimeoutError, InternalServerError, ServiceUnavailableError, APIConnectionError</li>
+            <li><strong>Delay:</strong> 2s × 2^attempt plus random jitter, so retries space out rather than hammering the provider</li>
+            <li><strong>Non-retryable:</strong> errors like bad requests fail immediately and don't use the retry budget</li>
           </ul>
         </div>
 
         <div class="highlight-card">
           <h3>Per-Call Timeout</h3>
-          <p>Every LLM call runs in a daemon thread. The main thread joins with a 30-second timeout.</p>
+          <p>Every LLM call runs in a daemon thread with a 30-second hard limit. If the provider is hanging, the call doesn't wait forever.</p>
           <ul>
-            <li>If the thread is still alive at 30s, a TimeoutError is raised</li>
-            <li>The circuit breaker records that as a failure toward the 3-failure threshold</li>
-            <li>A hung provider cannot stall the pipeline indefinitely</li>
+            <li><strong>At 30s:</strong> the main thread stops waiting and raises a TimeoutError</li>
+            <li><strong>Impact:</strong> counts as one failure toward the circuit breaker threshold</li>
+            <li><strong>Result:</strong> three consecutive timeouts trip the circuit. The agent is skipped on the next run until the breaker resets.</li>
+          </ul>
+        </div>
+
+        <div class="highlight-card highlight-card--core" style="grid-column: 1 / -1">
+          <span class="core-badge">★ Core</span>
+          <h3>Saga Compensation</h3>
+          <p>The pipeline always produces a verdict. If an agent fails past all retries, a fallback result steps in so the orchestrator has something to work with.</p>
+          <ul>
+            <li><strong>Per agent:</strong> the fallback carries severity none and action monitor, contributing the least-alarming signal to the final decision</li>
+            <li><strong>Pipeline guarantee:</strong> the orchestrator always runs and writes a verdict to the database, even if all three agents fail</li>
+            <li><strong>Outcome tracking:</strong> after each run, the previous verdict is checked to see if the anomaly resolved in the next cycle</li>
+          </ul>
+        </div>
+
+      </div>
+    </section>
+
+    <!-- Provider Abstraction -->
+    <section class="content-section" id="provider">
+      <p class="section-label">Provider</p>
+      <h2>LLM Provider Abstraction</h2>
+      <p>Agents never reference a specific LLM provider directly. All LLM calls go through a shared interface that handles retries, timeouts, and cost tracking in one place. Swapping from Anthropic to OpenAI is a config change, not a code change.</p>
+
+      <div class="highlight-grid">
+
+        <div class="highlight-card">
+          <h3>Two Call Modes</h3>
+          <p>The interface defines two ways to call a model, depending on what the agent needs back.</p>
+          <ul>
+            <li><strong>Plain text:</strong> used for reason strings — agents pass a prompt and get a short plain-English response</li>
+            <li><strong>Structured tool call:</strong> used for agent analysis — the model returns validated JSON via function calling, no text parsing needed</li>
+            <li><strong>Both modes:</strong> go through the same retry logic and 30-second timeout before the circuit breaker sees any failure</li>
           </ul>
         </div>
 
         <div class="highlight-card">
-          <h3>Saga Compensation</h3>
-          <p>If an agent fails completely, the pipeline doesn't stop.</p>
+          <h3>Cost Tracked at the Provider Level</h3>
+          <p>Every response carries input tokens, output tokens, and cost in USD. Cost is calculated inside the provider so all agent code above it stays provider-agnostic.</p>
           <ul>
-            <li>A fallback AgentResult is substituted for any missing agent result</li>
-            <li>The orchestrator always produces a final verdict, even if all three specialists fail</li>
-            <li>After each run, the previous ActionOutcome row is updated to record whether the anomaly resolved</li>
+            <li><strong>Stored per result:</strong> each agent result and orchestrator result records its own token usage and cost</li>
+            <li><strong>Queryable by day:</strong> the dashboard breaks cost down by agent name and day so you can see which agent is responsible for what spend</li>
           </ul>
         </div>
 
@@ -349,37 +399,36 @@
     <section class="content-section" id="memory">
       <p class="section-label">Memory</p>
       <h2>Baselines and Context</h2>
-      <p>Three layers of context feed into the orchestrator's decision. All three are read at the start of <code>decide()</code>, before any LLM call.</p>
+      <p>The orchestrator reads three layers of historical context before making any decision. All three are loaded before any LLM call so the reason string reflects the full picture.</p>
       <div class="highlight-grid">
 
         <div class="highlight-card highlight-card--core">
           <span class="core-badge">★ Core</span>
-          <h3>BaselineMemory</h3>
-          <p>One row per app. Tracks avg_rps, avg_block_rate, and avg_bot_ratio as EWMA values with alpha=0.1. Each new sample contributes 10% weight; older values decay gradually without freezing.</p>
+          <h3>Global Baseline</h3>
+          <p>One record per app that tracks requests per second, block rate, and bot ratio as EWMA values. Each new run contributes 10% weight and older values decay gradually without dropping to zero.</p>
           <ul>
-            <li>spike_threshold adjusts based on the app's own baseline: low-block-rate apps use 2.5×; high-block-rate apps use 4× to reduce false alarms</li>
-            <li>spike_multiplier in each run = current block rate / time-bucket baseline, showing how far outside normal the reading is</li>
+            <li><strong>Adaptive threshold:</strong> apps with a low normal block rate use a tighter spike threshold; apps that regularly run high use a looser one to cut false alarms</li>
+            <li><strong>Spike multiplier:</strong> each run calculates how far the current block rate sits above the historical average, giving the orchestrator a sense of scale</li>
           </ul>
         </div>
 
         <div class="highlight-card highlight-card--core">
           <span class="core-badge">★ Core</span>
-          <h3>TimeBaseline</h3>
-          <p>168 buckets per app (24 hours × 7 days). Each bucket has its own EWMA for block_rate at that specific hour and weekday.</p>
+          <h3>Time-of-Day Baseline</h3>
+          <p>168 separate buckets per app, one for each hour of the week. Each bucket tracks block rate with its own EWMA so Monday 9am and Sunday 2am are compared against their own historical norms, not a shared weekly average.</p>
           <ul>
-            <li>Monday 9am and Sunday 2am get separate baselines rather than a shared 7-day average</li>
-            <li>The orchestrator uses the bucket matching the current UTC hour and weekday as the reference for spike detection</li>
-            <li>Falls back to BaselineMemory if no bucket exists yet for that time slot</li>
+            <li><strong>Current bucket:</strong> the orchestrator picks the bucket matching the current UTC hour and weekday as the spike reference</li>
+            <li><strong>Fallback:</strong> if no data exists for a given time slot yet, the global baseline is used instead</li>
           </ul>
         </div>
 
-        <div class="highlight-card">
-          <h3>Recent Context</h3>
-          <p>The last 3 OrchestratorResult rows in chronological order are passed to <code>_apply_trend()</code>.</p>
+        <div class="highlight-card" style="grid-column: 1 / -1">
+          <h3>Recent Run History</h3>
+          <p>The last 3 pipeline results are checked for a directional pattern before the final severity is set.</p>
           <ul>
-            <li>Severity monotonically increasing across all 3: escalating, bump up one level</li>
-            <li>Severity monotonically decreasing: recovering, bump down one level</li>
-            <li>Mixed or fewer than 2 results: stable, no adjustment</li>
+            <li><strong>Escalating:</strong> severity strictly increasing across all 3 runs bumps the current verdict up one level</li>
+            <li><strong>Recovering:</strong> severity strictly decreasing bumps it down one level</li>
+            <li><strong>Stable:</strong> mixed results or fewer than 2 prior runs leave the verdict unchanged</li>
           </ul>
         </div>
 
@@ -390,31 +439,62 @@
     <section class="content-section" id="evals">
       <p class="section-label">Evals</p>
       <h2>How It's Tested</h2>
-      <p>The eval harness runs 8 scenarios nightly, each in a fresh in-memory SQLite database. It generates synthetic log rows, runs the full agent pipeline, and compares actual severity and action against expected values. Results are stored as an accuracy trend so prompt regressions are visible before they reach production. Evals are also triggerable on demand via <code>/evals</code>.</p>
+      <p>8 scenarios run nightly in isolated SQLite databases. Each one generates synthetic traffic, runs the full agent pipeline, and checks the actual severity and action against the expected values. Accuracy is tracked over time so any regression from a prompt or threshold change surfaces before it reaches production. Evals can also be triggered on demand via <code>/evals</code>.</p>
 
       <div class="highlight-grid">
 
         <div class="highlight-card">
           <h3>The 8 Scenarios</h3>
           <ul>
-            <li><strong>normal_traffic</strong> — low block rate, healthy tokens, even path spread. All agents should stay none.</li>
-            <li><strong>high_error_rate</strong> — 10% 5xx + 50% 4xx. error_pattern should fire critical.</li>
-            <li><strong>high_block_rate</strong> — 35% block rate, no 5xx. error_pattern high.</li>
-            <li><strong>token_depletion</strong> — 80% of requests at 0-2 remaining tokens. token_bucket_health critical.</li>
-            <li><strong>path_attack</strong> — single path at 83% block rate. top_paths critical.</li>
-            <li><strong>flash_crowd</strong> — 500 requests, 1.6% block rate, healthy tokens. Should stay none (legitimate spike, not an attack).</li>
-            <li><strong>gradual_ramp</strong> — 25% block rate + 40% near-depletion. Two medium agents; orchestrator escalates to high.</li>
-            <li><strong>multi_vector</strong> — path attack combined with token depletion. Orchestrator critical.</li>
+            <li><strong>normal_traffic:</strong> low block rate, healthy tokens, even path spread. All agents should stay none.</li>
+            <li><strong>high_error_rate:</strong> 10% 5xx plus 50% 4xx. error_pattern should fire critical.</li>
+            <li><strong>high_block_rate:</strong> 35% block rate, no 5xx. error_pattern high.</li>
+            <li><strong>token_depletion:</strong> 80% of requests at 0-2 remaining tokens. token_bucket_health critical.</li>
+            <li><strong>path_attack:</strong> single path at 83% block rate. top_paths critical.</li>
+            <li><strong>flash_crowd:</strong> 500 requests, 1.6% block rate, healthy tokens. Should stay none — a legitimate spike, not an attack.</li>
+            <li><strong>gradual_ramp:</strong> 25% block rate plus 40% near-depletion. Two medium agents; orchestrator escalates to high.</li>
+            <li><strong>multi_vector:</strong> path attack combined with token depletion. Orchestrator critical.</li>
           </ul>
         </div>
 
         <div class="highlight-card">
           <h3>How Isolation Works</h3>
-          <p>Each scenario gets its own in-memory SQLite database seeded with synthetic logs. Eval writes never touch real tables.</p>
+          <p>Each scenario runs in its own fresh in-memory database. Eval writes never touch real tables or production data.</p>
           <ul>
-            <li>The same metrics_aggregator used in production converts synthetic logs to summaries, so evals exercise the same aggregation logic as live runs</li>
-            <li>severity_accuracy_pct and action_accuracy_pct are stored per eval run</li>
-            <li>The accuracy trend is queryable at <code>/evals</code> and visible in the dashboard, so any degradation from a prompt change is caught before it affects production verdicts</li>
+            <li><strong>Same logic:</strong> the same aggregation code used in production converts synthetic logs to summaries, so evals exercise the real pipeline end to end</li>
+            <li><strong>Accuracy tracking:</strong> severity accuracy and action accuracy are stored per eval run as percentages</li>
+            <li><strong>Visible trend:</strong> the accuracy history is queryable at <code>/evals</code> and shown in the dashboard, so any drop from a prompt change is caught before it affects live verdicts</li>
+          </ul>
+        </div>
+
+      </div>
+    </section>
+
+    <!-- Observability -->
+    <section class="content-section" id="observability">
+      <p class="section-label">Observability</p>
+      <h2>What's Visible at Runtime</h2>
+      <p>Every pipeline run generates structured logs and writes its results to the database. Three dashboard endpoints surface what's happening across runs, agents, and apps.</p>
+
+      <div class="highlight-grid">
+
+        <div class="highlight-card">
+          <h3>Structured Logs</h3>
+          <p>Every log entry includes a pipeline_run_id set at the start of each run and propagated into worker threads via ContextVar.</p>
+          <ul>
+            <li><strong>Per entry:</strong> timestamp, level, logger name, message, and pipeline_run_id</li>
+            <li><strong>Correlation:</strong> all log lines from a given run share the same ID, so they group naturally in any log aggregator</li>
+            <li><strong>Cross-thread:</strong> worker threads inherit the run ID automatically, no manual passing needed</li>
+          </ul>
+        </div>
+
+        <div class="highlight-card">
+          <h3>Dashboard Endpoints</h3>
+          <p>Three read-only endpoints expose runtime state for monitoring and debugging.</p>
+          <ul>
+            <li><strong>/dashboard:</strong> 7-day LLM cost series broken down by agent name and day</li>
+            <li><strong>/agents:</strong> recent results per app including severity, action, reason, and token usage per agent</li>
+            <li><strong>/evals:</strong> daily accuracy trend showing severity accuracy and action accuracy per nightly run</li>
           </ul>
         </div>
 
@@ -425,7 +505,7 @@
     <section class="content-section" id="why-llms">
       <p class="section-label">Design Rationale</p>
       <h2>Where LLMs Fit (and Don't)</h2>
-      <p>The rule engine decides severity. The LLM writes the human-readable reason. That boundary is intentional: deterministic code is auditable and reproducible; LLM output is not. Severity decisions are never delegated to the LLM.</p>
+      <p>There is a deliberate boundary between what the rule engine handles and what the LLM handles. The rule engine sets severity. The LLM writes a reason string. Code is auditable and produces consistent results for the same inputs. LLM calls are not, so they have no path to enforcement decisions.</p>
 
       <div class="table-wrapper" style="margin-top: var(--sp-3); margin-bottom: var(--sp-3);">
         <table class="failure-table" aria-label="Rules engine vs LLM layer comparison">
@@ -440,47 +520,49 @@
           <tbody>
             <tr>
               <td>Hard thresholds and severity escalation</td>
-              <td>Yes — fast, deterministic, auditable</td>
+              <td>Yes, fast and auditable</td>
               <td>Not used</td>
             </tr>
             <tr>
-              <td>Trend detection (escalating / recovering)</td>
-              <td>Yes — pure Python in <code>_apply_trend()</code></td>
+              <td>Trend detection across runs</td>
+              <td>Yes, pure Python</td>
               <td>Not used</td>
             </tr>
             <tr>
-              <td>Human-readable reason for each verdict</td>
-              <td>No — static templates only</td>
-              <td>Yes — 40-60 tokens per specialist, 60 tokens for orchestrator</td>
+              <td>Plain-English reason for each verdict</td>
+              <td>No, static templates only</td>
+              <td>Yes, 40-60 tokens per specialist and 60 tokens for the orchestrator</td>
             </tr>
             <tr>
-              <td>Cross-signal context (mode, severity, signal combination)</td>
-              <td>Rule explosion risk at scale</td>
-              <td>Context injected into reason prompts only; no effect on severity</td>
+              <td>Cross-signal context at scale</td>
+              <td>Rule explosion risk as signals grow</td>
+              <td>Context injected into reason prompts only, no effect on severity</td>
             </tr>
             <tr>
-              <td>Deterministic guarantees</td>
+              <td>Deterministic output</td>
               <td>Yes</td>
-              <td>No — non-deterministic at the margins</td>
+              <td>No, non-deterministic across calls</td>
             </tr>
           </tbody>
         </table>
       </div>
 
-      <p>LLMs are not permitted to:</p>
-      <ul class="detail-list">
-        <li><strong>Set or override severity</strong> — the escalation and trend functions run first; the LLM sees the result but cannot change it</li>
-        <li><strong>Trigger enforcement</strong> — the webhook carries the deterministic verdict, not LLM output</li>
-        <li><strong>Write free-form state</strong> — LLM output is parsed into structured fields; no unstructured text reaches the database</li>
-        <li><strong>Access the rate-limiter database</strong> — that database is read-only for this service</li>
-      </ul>
+      <div class="highlight-card" style="margin-top: var(--sp-2);">
+        <p>The LLM has no ability to:</p>
+        <ul>
+          <li><strong>Override severity:</strong> the escalation and trend logic run first. The LLM reads the final verdict but has no way to change it.</li>
+          <li><strong>Trigger enforcement:</strong> the webhook receives the deterministic verdict. LLM output has no path to enforcement.</li>
+          <li><strong>Write free-form state:</strong> LLM output is parsed into structured fields. No unstructured text reaches the database.</li>
+          <li><strong>Query the source database:</strong> that database is read-only for this service. Agents read from a frozen snapshot fetched before any LLM call.</li>
+        </ul>
+      </div>
     </section>
 
     <!-- Tradeoffs -->
     <section class="content-section" id="tradeoffs">
       <p class="section-label">Scale and Resilience</p>
       <h2>Tradeoffs</h2>
-      <p>Pipeline time scales as O(apps × LLM latency). Apps run sequentially in the scheduler loop. At larger scale the natural next step is <code>asyncio.gather</code> with a bounded semaphore to fan out across apps while keeping within-app wave ordering and staying within provider rate limits.</p>
+      <p>Pipeline time scales with the number of apps and LLM latency. Apps run sequentially in the scheduler loop. At larger scale the natural next step is async fan-out across apps with a bounded concurrency limit, keeping the within-app wave order intact and staying within provider rate limits.</p>
 
       <div class="perf-metrics" role="list" aria-label="Typical runtime characteristics">
         <div class="perf-metric" role="listitem">
@@ -505,107 +587,89 @@
         </div>
       </div>
 
-      <details class="section-expand">
-        <summary>Known limitations</summary>
-        <div class="section-expand-body">
-          <div class="table-wrapper">
-            <table class="failure-table" aria-label="Limitations and mitigations">
-              <thead>
-                <tr>
-                  <th scope="col">Limitation</th>
-                  <th scope="col">Mitigation</th>
-                </tr>
-              </thead>
-              <tbody>
-                <tr>
-                  <td>Apps run sequentially in the scheduler loop</td>
-                  <td>Each LLM call has a 30s timeout; one slow app can delay others but cannot stall indefinitely</td>
-                </tr>
-                <tr>
-                  <td>Three separate DB queries per run (one per agent)</td>
-                  <td>Simpler isolation; acceptable at current scale</td>
-                </tr>
-                <tr>
-                  <td>APScheduler runs in the same process as FastAPI</td>
-                  <td>A scheduler hang affects the API and vice versa; a separate worker process would isolate these</td>
-                </tr>
-                <tr>
-                  <td>LLM non-determinism</td>
-                  <td>Severity is always set by the rule engine first; LLM output only affects the reason string</td>
-                </tr>
-                <tr>
-                  <td>Malformed LLM output</td>
-                  <td>Missing fields default to none/monitor; full agent failure falls back to a safe AgentResult</td>
-                </tr>
-                <tr>
-                  <td>Provider timeout or rate limit</td>
-                  <td>Exponential backoff retry (3 attempts), then circuit breaker trips if failures persist</td>
-                </tr>
-                <tr>
-                  <td>Database unavailable</td>
-                  <td><code>pool_pre_ping=True</code> on both engines; <code>/health/ready</code> returns 503 if either DB is down</td>
-                </tr>
-              </tbody>
-            </table>
-          </div>
-        </div>
-      </details>
+      <div class="table-wrapper" style="margin-top: var(--sp-3);">
+        <table class="failure-table" aria-label="Limitations and mitigations">
+          <thead>
+            <tr>
+              <th scope="col">Limitation</th>
+              <th scope="col">Mitigation</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>Apps run sequentially in the scheduler loop</td>
+              <td>Each LLM call has a 30s timeout. One slow app can delay others but cannot block the loop indefinitely</td>
+            </tr>
+            <tr>
+              <td>Three separate DB queries per run, one per agent</td>
+              <td>Simpler isolation and acceptable at current scale</td>
+            </tr>
+            <tr>
+              <td>Scheduler runs in the same process as the API</td>
+              <td>A scheduler hang affects the API and vice versa. A separate worker process would isolate these</td>
+            </tr>
+            <tr>
+              <td>LLM output is non-deterministic</td>
+              <td>Severity is always set by the rule engine first. LLM output only affects the reason string</td>
+            </tr>
+            <tr>
+              <td>Malformed LLM output</td>
+              <td>Missing fields default to none and monitor. A full agent failure falls back to a safe default result</td>
+            </tr>
+            <tr>
+              <td>Provider timeout or rate limit</td>
+              <td>Exponential backoff retries up to 3 times, then the circuit breaker trips if failures continue</td>
+            </tr>
+            <tr>
+              <td>Database unavailable</td>
+              <td>Connections are validated before each query. The health endpoint returns 503 if either database is unreachable</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
     </section>
 
-    <!-- Deep Dives -->
-    <section class="content-section" id="deep-dives">
-      <p class="section-label">Deep Dives</p>
-      <h2>More Detail</h2>
+    <!-- CI/CD -->
+    <section class="content-section" id="cicd">
+      <p class="section-label">Deployment</p>
+      <h2>CI/CD and Docker</h2>
+      <p>Every push goes through a full gate before anything reaches production. Images are tagged by commit SHA so any rollback targets an exact build, not a moving tag.</p>
 
-      <details class="section-expand">
-        <summary>Observability</summary>
-        <div class="section-expand-body">
-          <div class="highlight-grid">
-            <div class="highlight-card">
-              <h3>Structured JSON Logs</h3>
-              <p>A custom formatter wraps every log entry with timestamp, level, logger, message, and pipeline_run_id. The run ID is set via ContextVar at the start of each pipeline run and propagated into worker threads, so all log lines for a given run share the same ID and are trivially correlated.</p>
-            </div>
-<div class="highlight-card">
-              <h3>Dashboard API</h3>
-              <ul>
-                <li><code>/dashboard</code> — 7-day LLM cost series by agent name and day</li>
-                <li><code>/agents</code> — recent agent results per app: severity, action, reason, token usage</li>
-                <li><code>/evals</code> — daily accuracy trend: severity_accuracy_pct and action_accuracy_pct per run</li>
-              </ul>
-            </div>
-          </div>
+      <div class="highlight-grid">
+
+        <div class="highlight-card">
+          <h3>CI Gate</h3>
+          <p>Every push runs the full suite before CD is allowed to start.</p>
+          <ul>
+            <li><strong>Secrets:</strong> TruffleHog scans the commit history — no credentials reach the repo</li>
+            <li><strong>Code quality:</strong> mypy for type checking, ruff for linting and formatting</li>
+            <li><strong>Tests:</strong> pytest covers unit and integration tests</li>
+            <li><strong>Security:</strong> two Trivy scans — one on the filesystem, one on the final image</li>
+          </ul>
         </div>
-      </details>
 
-      <details class="section-expand">
-        <summary>LLM Provider Abstraction</summary>
-        <div class="section-expand-body">
-          <p>BaseLLMProvider defines two call modes: <code>complete()</code> for plain text and <code>complete_with_tool()</code> for structured JSON via function calling. Both are wrapped with per-call timeouts and the shared retry logic. Concrete implementations exist for Anthropic and OpenAI.</p>
-          <p>The provider factory reads <code>LLM_PROVIDER</code> at startup and returns the right instance. All agent code calls <code>get_provider()</code> and never references the concrete class. LLMResponse and ToolResponse dataclasses carry content, input_tokens, output_tokens, and cost_usd. Cost is calculated at the provider level so all upstream code is provider-agnostic, and it is stored per agent result so the dashboard can break it down by agent, app, and day.</p>
+        <div class="highlight-card">
+          <h3>CD and Rollback</h3>
+          <p>CD only starts after every CI check passes. The deploy is not considered done until the service is healthy.</p>
+          <ul>
+            <li><strong>Health polling:</strong> /health is checked every 5 seconds for 90 seconds after deploy</li>
+            <li><strong>Automatic rollback:</strong> if health checks fail, the previous SHA-tagged image restarts automatically</li>
+            <li><strong>No drift:</strong> SHA tags mean the rollback image is identical to what ran before, not a rebuilt version</li>
+          </ul>
         </div>
-      </details>
 
-      <details class="section-expand">
-        <summary>Sequence Diagram</summary>
-        <div class="section-expand-body">
-          <p>One complete pipeline run for a single app, showing the order of DB reads, LLM calls, and writes.</p>
-          <img
-            src="/static/img/rate-limiter-agents-seq.svg"
-            alt="Sequence diagram: Scheduler triggers Agent Pipeline on a recurring schedule. Data source fetches error summary, token summary, and paths summary from Rate Limiter DB and builds PipelineState v0. Triage selects agents. Wave 1: error_pattern runs inline. Wave 2: token_bucket_health and top_paths run in parallel threads. Each agent calls LLM for reason if anomaly detected, writes AgentResult. Orchestrator reads BaselineMemory, TimeBaseline, and recent OrchestratorResults from Agent DB, calls LLM for reason string, writes OrchestratorResult, updates baselines. Enforcement webhook receives the verdict."
-            class="arch-img"
-            loading="lazy"
-          />
+        <div class="highlight-card highlight-card--core" style="grid-column: 1 / -1">
+          <span class="core-badge">Docker</span>
+          <h3>Image Build</h3>
+          <p>The image is built in two stages so the final artifact is as small and clean as possible.</p>
+          <ul>
+            <li><strong>Multi-stage build:</strong> compiler toolchain and build dependencies stay in the build stage only and never reach the final image</li>
+            <li><strong>PID 1:</strong> tini runs as PID 1 to handle signals correctly and reap zombie processes</li>
+            <li><strong>Non-root:</strong> the container runs as a non-root user so a breakout has no host privileges</li>
+          </ul>
         </div>
-      </details>
 
-      <details class="section-expand">
-        <summary>CI/CD and Docker</summary>
-        <div class="section-expand-body">
-          <p>Every image is tagged with the exact commit SHA. CI gates every push: TruffleHog secrets scan, mypy, ruff, pytest, Trivy filesystem scan, and Trivy image scan. CD runs only after CI passes. After deploy, CD polls <code>/health</code> every 5 seconds for 90 seconds via Docker HEALTHCHECK. On failure, it restarts the previous SHA-tagged image automatically.</p>
-          <p>Multi-stage Docker build: the compiler toolchain stays in the build stage only. The final image runs tini as PID 1 and as a non-root user.</p>
-        </div>
-      </details>
-
+      </div>
     </section>
 
     <!-- CTA -->
